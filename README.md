@@ -170,7 +170,8 @@ MapChooser reads both files only when it loads: **restart** the server after edi
 | `NominationEnabled` | `true` | Allow `!nominate` and **Nominate** |
 | `MinPlayers` | `0` | Humans needed on the server. `0` = no minimum |
 | `MinRounds` | `0` | Rounds to play first. `0` = no minimum |
-| `ChangeMapImmediately` | `true` | Change map when the vote ends. `false` = at round end |
+| `ChangeMapImmediately` | `true` | With `TwoStage: false`, change map when the vote ends. `false` = at round end |
+| `TwoStage` | `false` | First RTV quorum opens the map ballot; the winner is held as the next map. A fresh second RTV quorum starts the normal change countdown without waiting for round end. Overrides `ChangeMapImmediately`. If no second quorum is reached, the scheduled map still runs at natural match end. |
 | `ChangeMapDelay` | `3` | Seconds' countdown to the change |
 | `MapsToShow` | `6` | Maps on the ballot, at most |
 | `VoteDuration` | `30` | Seconds the vote is open |

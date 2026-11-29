@@ -14,14 +14,16 @@ public class RtvCommand
     private readonly PluginState _state;
     private readonly VoteManager _voteManager;
     private readonly EndOfMapVoteManager _eofManager;
+    private readonly ChangeMapManager _changeMapManager;
     private readonly MapChooserConfig _config;
 
-    public RtvCommand(ISwiftlyCore core, PluginState state, VoteManager voteManager, EndOfMapVoteManager eofManager, MapChooserConfig config)
+    public RtvCommand(ISwiftlyCore core, PluginState state, VoteManager voteManager, EndOfMapVoteManager eofManager, ChangeMapManager changeMapManager, MapChooserConfig config)
     {
         _core = core;
         _state = state;
         _voteManager = voteManager;
         _eofManager = eofManager;
+        _changeMapManager = changeMapManager;
         _config = config;
     }
 
@@ -73,7 +75,8 @@ public class RtvCommand
             player.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.general.validation.spectator"]);
             return;
         }
-        if (_state.MapChangeScheduled)
+        bool secondStage = _config.Rtv.TwoStage && _state.CanExpediteRtvWinner;
+        if (_state.MapSwitchInFlight || (_state.MapChangeScheduled && !secondStage))
         {
             player.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.rtv.change_scheduled"]);
             return;
@@ -119,8 +122,18 @@ public class RtvCommand
 
             if (_voteManager.HasReached(totalPlayers, _config.Rtv.VotePercentage))
             {
-                // _voteManager.Clear(); // Don't clear votes immediately to allow for retraction
-                _eofManager.StartVote(_config.Rtv.VoteDuration, _config.Rtv.MapsToShow, _config.Rtv.ChangeMapImmediately, isRtv: true);
+                if (secondStage)
+                {
+                    _voteManager.Clear();
+                    _changeMapManager.ChangeMap();
+                }
+                else
+                {
+                    // Keep first-stage requests retractable while the map ballot is open.
+                    // EndOfMapVoteManager clears those requests when the ballot closes.
+                    _eofManager.StartVote(_config.Rtv.VoteDuration, _config.Rtv.MapsToShow,
+                        !_config.Rtv.TwoStage && _config.Rtv.ChangeMapImmediately, isRtv: true);
+                }
             }
         }
         else

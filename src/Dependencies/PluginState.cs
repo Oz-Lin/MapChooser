@@ -17,6 +17,10 @@ public class PluginState
     /// Cleared by ChangeMap, OnMapLoad and OnMatchStart.
     /// </summary>
     public bool QueuedRoundEndChange { get; set; }
+    /// <summary>Only the reserved winner of this map's RTV can be expedited by a second RTV.</summary>
+    public bool CanExpediteRtvWinner =>
+        MapChangeScheduled && IsRtv && !QueuedRoundEndChange && !ChangeMapImmediately &&
+        !MapSwitchInFlight && !MatchEnded && !string.IsNullOrEmpty(NextMap);
     public float MapStartTime { get; set; }
     public int RoundsPlayed { get; set; }
     public bool WarmupRunning { get; set; }

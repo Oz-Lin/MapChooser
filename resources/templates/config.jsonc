@@ -7,6 +7,7 @@
             "MinPlayers": 0,
             "MinRounds": 0,
             "ChangeMapImmediately": true,
+            "TwoStage": false,
             "MapsToShow": 3,
             "VoteDuration": 30,
             "VotePercentage": 60,

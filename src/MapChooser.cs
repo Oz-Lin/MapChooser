@@ -113,7 +113,7 @@ public sealed class MapChooser : BasePlugin
         _state.WarmupRunning = warmupConVar?.Value == 1;
 
         _menuCmd = new MenuCommand(Core, _menus);
-        _rtvCmd = new RtvCommand(Core, _state, _rtvVoteManager, _eofManager, _config);
+        _rtvCmd = new RtvCommand(Core, _state, _rtvVoteManager, _eofManager, _changeMapManager, _config);
         _unRtvCmd = new UnRtvCommand(Core, _state, _rtvVoteManager, _eofManager, _config);
         _nominateCmd = new NominateCommand(Core, _state, _mapLister, _mapCooldown, _config, _menus);
         _timeleftCmd = new TimeleftCommand(Core, _state, _config);

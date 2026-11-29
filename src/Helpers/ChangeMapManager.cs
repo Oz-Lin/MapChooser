@@ -30,11 +30,10 @@ public class ChangeMapManager
         _state.IsRtv = isRtv;
 
         bool fireNow = changeImmediately || _state.MatchEnded;
-        // Round-end queueing only applies to RTV. Non-RTV votes (end-of-map,
-        // admin maps vote, votemap) that aren't immediate wait for the match
-        // to end naturally and are then triggered by OnWinPanelMatch /
-        // OnGamePhaseChanged.
-        _state.QueuedRoundEndChange = !fireNow && isRtv;
+        // In two-stage mode the first round chooses the next map without adding
+        // a round-end trigger. Match end can still dispatch that saved winner.
+        // Non-RTV votes retain their own immediate / natural match-end behavior.
+        _state.QueuedRoundEndChange = !fireNow && isRtv && !_config.Rtv.TwoStage;
 
         if (_config.DetailedLogging)
             _core.Logger.LogInformation(
