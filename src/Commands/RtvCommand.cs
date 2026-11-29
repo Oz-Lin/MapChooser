@@ -118,7 +118,15 @@ public class RtvCommand
             int needed = _voteManager.GetRequiredVotes(totalPlayers, _config.Rtv.VotePercentage);
             
             if (_config.AnnounceVotes)
-                _core.PlayerManager.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.rtv.voted", player.Controller?.PlayerName ?? "Unknown", _voteManager.VoteCount, needed]);
+            {
+                var playerName = player.Controller?.PlayerName ?? "Unknown";
+                foreach (var recipient in _core.PlayerManager.GetAllPlayers().Where(p => p.IsValid && !p.IsFakeClient))
+                {
+                    var recipientLocalizer = _core.Translation.GetPlayerLocalizer(recipient);
+                    recipient.SendChat(recipientLocalizer["map_chooser.prefix"] + " " +
+                        recipientLocalizer["map_chooser.rtv.voted", playerName, _voteManager.VoteCount, needed]);
+                }
+            }
 
             if (_voteManager.HasReached(totalPlayers, _config.Rtv.VotePercentage))
             {
