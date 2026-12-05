@@ -68,6 +68,8 @@ public class ExtendManager
         if (extendedTime || extendedRounds)
         {
             _state.ExtendsLeft--;
+            // A successful extension starts a fresh RTV window. Failed ballots still have a cooldown.
+            _state.RtvCooldownEndTime = null;
 
             if (extendedTime && extendedRounds)
                 _core.PlayerManager.SendChat(_core.Localizer["map_chooser.prefix"] + " " + _core.Localizer["map_chooser.vote.map_extended_both", minutes, rounds, _state.ExtendsLeft]);
