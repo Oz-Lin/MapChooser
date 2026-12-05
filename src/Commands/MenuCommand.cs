@@ -1,36 +1,39 @@
 using MapChooser.Menu;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Commands;
+using SwiftlyS2.Shared.Menu;
+using SwiftlyS2.Shared.Players;
+using SwiftlyS2.Shared.Translation;
 
 namespace MapChooser.Commands;
 
 public class MenuCommand
 {
-    private readonly ISwiftlyCore _core;
-    private readonly MapChooserMenus _menus;
+	private readonly ISwiftlyCore _core;
 
-    public MenuCommand(ISwiftlyCore core, MapChooserMenus menus)
-    {
-        _core = core;
-        _menus = menus;
-    }
+	private readonly MapChooserMenus _menus;
 
-    public void Execute(ICommandContext context)
-    {
-        if (!context.IsSentByPlayer)
-        {
-            context.Reply("This command can only be used by players.");
-            return;
-        }
+	public MenuCommand(ISwiftlyCore core, MapChooserMenus menus)
+	{
+		_core = core;
+		_menus = menus;
+	}
 
-        var player = context.Sender!;
-        if (_menus.BuildHub(player) is { } hub)
-        {
-            hub.Open(player);
-            return;
-        }
-
-        var localizer = _core.Translation.GetPlayerLocalizer(player);
-        player.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.hub.empty"]);
-    }
+	public void Execute(ICommandContext context)
+	{
+		if (!context.IsSentByPlayer)
+		{
+			context.Reply("This command can only be used by players.");
+			return;
+		}
+		IPlayer sender = context.Sender;
+		IMenu menu = _menus.BuildHub(sender);
+		if (menu != null)
+		{
+			menu.Open(sender);
+			return;
+		}
+		ILocalizer playerLocalizer = _core.Translation.GetPlayerLocalizer(sender);
+		sender.SendChat(playerLocalizer["map_chooser.prefix"] + " " + playerLocalizer["map_chooser.hub.empty"]);
+	}
 }

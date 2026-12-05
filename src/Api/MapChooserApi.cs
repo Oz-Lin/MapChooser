@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using MapChooser.Contract;
 using MapChooser.Dependencies;
 using MapChooser.Helpers;
@@ -7,189 +10,291 @@ using SwiftlyS2.Shared;
 
 namespace MapChooser.Api;
 
-/// <summary>What MapChooser publishes as <see cref="IMapChooserApi.InterfaceKey"/>.</summary>
-/// <remarks>
-/// One instance lives as long as the plugin, so its subscriptions do not depend on when <c>Load</c>
-/// attaches the vote manager. Detached — before <c>Load</c>, after <c>Unload</c> — it reports no vote,
-/// no maps and no nominations.
-/// </remarks>
 internal sealed class MapChooserApi : IMapChooserApi
 {
-    private EndOfMapVoteManager? _manager;
-    private MapLister? _maps;
-    private PluginState? _state;
-    private MapCooldown? _cooldown;
-    private MapChooserConfig? _config;
-    private MapCycleManager? _cycle;
-    private ISwiftlyCore? _core;
-    private ILogger? _logger;
+	private EndOfMapVoteManager? _manager;
 
-    public bool IsVoteActive => _manager?.IsVoteActive ?? false;
+	private MapLister? _maps;
 
-    public IReadOnlyList<string> VoteOptions => _manager?.VoteOptions ?? Array.Empty<string>();
+	private PluginState? _state;
 
-    public int GetVoteCount(string option) => _manager?.GetVoteCount(option) ?? 0;
+	private MapCooldown? _cooldown;
 
-    public int TotalVotes => _manager?.TotalVotes ?? 0;
+	private MapChooserConfig? _config;
 
-    public string? GetPlayerVote(int playerSlot) => _manager?.GetPlayerVote(playerSlot);
+	private ISwiftlyCore? _core;
 
-    public IReadOnlyList<MapChooserMap> Maps => _maps?.Maps.Select(ToContract).ToArray() ?? Array.Empty<MapChooserMap>();
+	private ILogger? _logger;
 
-    public MapChooserMap? GetMap(string name) => Find(name) is { } map ? ToContract(map) : null;
+	public bool IsVoteActive => _manager?.IsVoteActive ?? false;
 
-    public int VoteSecondsLeft => _manager?.SecondsLeft ?? 0;
+	public IReadOnlyList<string> VoteOptions => _manager?.VoteOptions ?? Array.Empty<string>();
 
-    public int EligibleVoters => _manager?.EligibleVoters ?? 0;
+	public int TotalVotes => _manager?.TotalVotes ?? 0;
 
-    public int ExtendsLeft => _state?.ExtendsLeft ?? 0;
+	public IReadOnlyList<MapChooserMap> Maps => _maps?.Maps.Select(ToContract).ToArray() ?? Array.Empty<MapChooserMap>();
 
-    // ExtendManager.ExtendMap's rule: each step applies only to a limit the map has.
-    public int ExtendMinutes => _config is { } config && ConVar<float>("mp_timelimit") > 0 ? Math.Max(0, config.EndOfMap.ExtendTimeStep) : 0;
+	public int VoteSecondsLeft => _manager?.SecondsLeft ?? 0;
 
-    public int ExtendRounds => _config is { } config && ConVar<int>("mp_maxrounds") > 0 ? Math.Max(0, config.EndOfMap.ExtendRoundStep) : 0;
+	public int EligibleVoters => _manager?.EligibleVoters ?? 0;
 
-    public int? MapSecondsLeft
-        => _core is { } core && _state is { } state && MapTimeLeft.Seconds(core, state) is { } seconds ? (int)Math.Max(0f, seconds) : null;
+	public int ExtendsLeft => _state?.ExtendsLeft ?? 0;
 
-    public int? MapRoundsLeft
-        => _core is { } core && _state is { } state && MapTimeLeft.Rounds(core, state) is { } rounds ? Math.Max(0, rounds) : null;
+	public int ExtendMinutes
+	{
+		get
+		{
+			MapChooserConfig config = _config;
+			if (config == null || !(ConVar<float>("mp_timelimit") > 0f))
+			{
+				return 0;
+			}
+			return Math.Max(0, config.EndOfMap.ExtendTimeStep);
+		}
+	}
 
-    public IReadOnlyList<string> Nominations => _state?.Nominations.Values.Distinct().ToArray() ?? Array.Empty<string>();
+	public int ExtendRounds
+	{
+		get
+		{
+			MapChooserConfig config = _config;
+			if (config == null || !(ConVar<int>("mp_maxrounds") > 0))
+			{
+				return 0;
+			}
+			return Math.Max(0, config.EndOfMap.ExtendRoundStep);
+		}
+	}
 
-    public string? GetPlayerNomination(int playerSlot)
-        => _state is not null && _state.Nominations.TryGetValue(playerSlot, out var map) ? map : null;
+	public int? MapSecondsLeft
+	{
+		get
+		{
+			ISwiftlyCore core = _core;
+			if (core != null)
+			{
+				PluginState state = _state;
+				if (state != null)
+				{
+					float? num = MapTimeLeft.Seconds(core, state);
+					if (num.HasValue)
+					{
+						float valueOrDefault = num.GetValueOrDefault();
+						return (int)Math.Max(0f, valueOrDefault);
+					}
+				}
+			}
+			return null;
+		}
+	}
 
-    public MapChooserAvailability GetAvailability(string name)
-    {
-        if (_core is null || _cooldown is null || Find(name) is not { } map) return MapChooserAvailability.NotInPool;
-        return MapAvailability.Of(_core, _cooldown, map);
-    }
+	public int? MapRoundsLeft
+	{
+		get
+		{
+			ISwiftlyCore core = _core;
+			if (core != null)
+			{
+				PluginState state = _state;
+				if (state != null)
+				{
+					int? num = MapTimeLeft.Rounds(core, state);
+					if (num.HasValue)
+					{
+						int valueOrDefault = num.GetValueOrDefault();
+						return Math.Max(0, valueOrDefault);
+					}
+				}
+			}
+			return null;
+		}
+	}
 
-    // !nextmap's answer: the cycle's next counts only while the cycle would actually change to it.
-    public string? NextMap
-        => _state?.NextMap is { Length: > 0 } decided ? decided
-            : _config?.Cycle.Enabled == true ? _cycle?.PreviewNextMap()?.Name
-            : null;
+	public IReadOnlyList<string> Nominations => _state?.Nominations.Values.Distinct().ToArray() ?? Array.Empty<string>();
 
-    public event Action? VoteChanged;
+	public event Action? VoteChanged;
 
-    public event Action<int, string>? PlayerVoted;
+	public event Action<int, string>? PlayerVoted;
 
-    public event Action? NominationsChanged;
+	public event Action? NominationsChanged;
 
-    internal void Attach(EndOfMapVoteManager manager, MapLister maps, PluginState state, MapCooldown cooldown, MapChooserConfig config, MapCycleManager cycle, ISwiftlyCore core, ILogger logger)
-    {
-        Unwire();
-        _logger = logger;
-        _manager = manager;
-        _maps = maps;
-        _state = state;
-        _cooldown = cooldown;
-        _config = config;
-        _cycle = cycle;
-        _core = core;
-        manager.VoteChanged += ForwardVoteChanged;
-        manager.PlayerVoted += ForwardPlayerVoted;
-        state.NominationsChanged += ForwardNominationsChanged;
-    }
+	public int GetVoteCount(string option)
+	{
+		return _manager?.GetVoteCount(option) ?? 0;
+	}
 
-    // Unload: report no vote from here on, and let go of other plugins' handlers.
-    internal void Detach()
-    {
-        Unwire();
-        _maps = null;
-        _cooldown = null;
-        _config = null;
-        _cycle = null;
-        _core = null;
-        ClearSubscribers();
-    }
+	public string? GetPlayerVote(int playerSlot)
+	{
+		return _manager?.GetPlayerVote(playerSlot);
+	}
 
-    private Map? Find(string name)
-        => _maps?.Maps.FirstOrDefault(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+	public MapChooserMap? GetMap(string name)
+	{
+		Map map = Find(name);
+		if (map == null)
+		{
+			return null;
+		}
+		return ToContract(map);
+	}
 
-    private T? ConVar<T>(string name) where T : struct
-        => _core?.ConVar.Find<T>(name)?.Value;
+	public string? GetPlayerNomination(int playerSlot)
+	{
+		if (_state == null || !_state.Nominations.TryGetValue(playerSlot, out string value))
+		{
+			return null;
+		}
+		return value;
+	}
 
-    // ChangeMapManager's rule: an Id that is "ws:"-prefixed or numeric is a workshop ID; otherwise
-    // the server changelevels to the Id, or to the name when there is none.
-    private static MapChooserMap ToContract(Map map)
-    {
-        var id = map.Id?.Trim();
-        string? workshopId = string.IsNullOrEmpty(id) ? null
-            : id.StartsWith("ws:", StringComparison.OrdinalIgnoreCase) ? id[3..]
-            : long.TryParse(id, out _) ? id
-            : null;
-        var mapName = workshopId is null ? (string.IsNullOrEmpty(id) ? map.Name : id) : null;
-        return new MapChooserMap(map.Name, mapName, workshopId, map.MinPlayers, map.MaxPlayers);
-    }
+	public MapChooserAvailability GetAvailability(string name)
+	{
+		if (_core != null && _cooldown != null)
+		{
+			Map map = Find(name);
+			if (map != null)
+			{
+				return MapAvailability.Of(_core, _cooldown, map);
+			}
+		}
+		return MapChooserAvailability.NotInPool;
+	}
 
-    // SwiftlyS2's shared-API guidance for APIs with events: consumers subscribe again in every
-    // handshake, so the provider drops the old subscriptions on each ConfigureSharedInterface.
-    internal void ClearSubscribers()
-    {
-        VoteChanged = null;
-        PlayerVoted = null;
-        NominationsChanged = null;
-    }
+	internal void Attach(EndOfMapVoteManager manager, MapLister maps, PluginState state, MapCooldown cooldown, MapChooserConfig config, ISwiftlyCore core, ILogger logger)
+	{
+		Unwire();
+		_logger = logger;
+		_manager = manager;
+		_maps = maps;
+		_state = state;
+		_cooldown = cooldown;
+		_config = config;
+		_core = core;
+		manager.VoteChanged += ForwardVoteChanged;
+		manager.PlayerVoted += ForwardPlayerVoted;
+		state.NominationsChanged += ForwardNominationsChanged;
+	}
 
-    private void Unwire()
-    {
-        if (_manager is not null)
-        {
-            _manager.VoteChanged -= ForwardVoteChanged;
-            _manager.PlayerVoted -= ForwardPlayerVoted;
-            _manager = null;
-        }
+	internal void Detach()
+	{
+		Unwire();
+		_maps = null;
+		_cooldown = null;
+		_config = null;
+		_core = null;
+		ClearSubscribers();
+	}
 
-        if (_state is not null)
-        {
-            _state.NominationsChanged -= ForwardNominationsChanged;
-            _state = null;
-        }
-    }
+	private Map? Find(string name)
+	{
+		return _maps?.Maps.FirstOrDefault((Map m) => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+	}
 
-    private void ForwardVoteChanged() => Raise(VoteChanged, nameof(VoteChanged));
+	private T? ConVar<T>(string name) where T : struct
+	{
+		return _core?.ConVar.Find<T>(name)?.Value;
+	}
 
-    private void ForwardNominationsChanged() => Raise(NominationsChanged, nameof(NominationsChanged));
+	private static MapChooserMap ToContract(Map map)
+	{
+		string text = map.Id?.Trim();
+		object obj;
+		if (!string.IsNullOrEmpty(text))
+		{
+			if (!text.StartsWith("ws:", StringComparison.OrdinalIgnoreCase))
+			{
+				obj = (long.TryParse(text, out var _) ? text : null);
+			}
+			else
+			{
+				string text2 = text;
+				obj = text2.Substring(3, text2.Length - 3);
+			}
+		}
+		else
+		{
+			obj = null;
+		}
+		string text3 = (string)obj;
+		string mapName = ((text3 != null) ? null : (string.IsNullOrEmpty(text) ? map.Name : text));
+		return new MapChooserMap(map.Name, mapName, text3, map.MinPlayers, map.MaxPlayers);
+	}
 
-    // One subscriber at a time, so a throwing one costs neither the others nor the vote.
-    private void Raise(Action? handlers, string eventName)
-    {
-        if (handlers is null) return;
-        foreach (var handler in handlers.GetInvocationList())
-        {
-            try
-            {
-                ((Action)handler)();
-            }
-            catch (Exception ex)
-            {
-                LogSubscriberFault(ex, eventName, handler);
-            }
-        }
-    }
+	internal void ClearSubscribers()
+	{
+		this.VoteChanged = null;
+		this.PlayerVoted = null;
+		this.NominationsChanged = null;
+	}
 
-    private void ForwardPlayerVoted(int playerSlot, string option)
-    {
-        if (PlayerVoted is not { } handlers) return;
-        foreach (var handler in handlers.GetInvocationList())
-        {
-            try
-            {
-                ((Action<int, string>)handler)(playerSlot, option);
-            }
-            catch (Exception ex)
-            {
-                LogSubscriberFault(ex, nameof(PlayerVoted), handler);
-            }
-        }
-    }
+	private void Unwire()
+	{
+		if (_manager != null)
+		{
+			_manager.VoteChanged -= ForwardVoteChanged;
+			_manager.PlayerVoted -= ForwardPlayerVoted;
+			_manager = null;
+		}
+		if (_state != null)
+		{
+			_state.NominationsChanged -= ForwardNominationsChanged;
+			_state = null;
+		}
+	}
 
-    private void LogSubscriberFault(Exception ex, string eventName, Delegate handler)
-    {
-        _logger?.LogWarning(ex, "MapChooser: a {Event} subscriber ({Subscriber}) threw; the vote is unaffected.",
-            eventName, handler.Method.DeclaringType?.FullName ?? handler.Method.Name);
-    }
+	private void ForwardVoteChanged()
+	{
+		Raise(this.VoteChanged, "VoteChanged");
+	}
+
+	private void ForwardNominationsChanged()
+	{
+		Raise(this.NominationsChanged, "NominationsChanged");
+	}
+
+	private void Raise(Action? handlers, string eventName)
+	{
+		if (handlers == null)
+		{
+			return;
+		}
+		Delegate[] invocationList = handlers.GetInvocationList();
+		foreach (Delegate obj in invocationList)
+		{
+			try
+			{
+				((Action)obj)();
+			}
+			catch (Exception ex)
+			{
+				LogSubscriberFault(ex, eventName, obj);
+			}
+		}
+	}
+
+	private void ForwardPlayerVoted(int playerSlot, string option)
+	{
+		Action<int, string> action = this.PlayerVoted;
+		if (action == null)
+		{
+			return;
+		}
+		Delegate[] invocationList = action.GetInvocationList();
+		foreach (Delegate obj in invocationList)
+		{
+			try
+			{
+				((Action<int, string>)obj)(playerSlot, option);
+			}
+			catch (Exception ex)
+			{
+				LogSubscriberFault(ex, "PlayerVoted", obj);
+			}
+		}
+	}
+
+	private void LogSubscriberFault(Exception ex, string eventName, Delegate handler)
+	{
+		_logger?.LogWarning(ex, "MapChooser: a {Event} subscriber ({Subscriber}) threw; the vote is unaffected.", eventName, handler.Method.DeclaringType?.FullName ?? handler.Method.Name);
+	}
 }

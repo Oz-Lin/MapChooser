@@ -6,32 +6,31 @@ namespace MapChooser.Commands;
 
 public class RemoveMapCommand
 {
-    private readonly ISwiftlyCore _core;
-    private readonly MapCycleManager _cycleManager;
+	private readonly ISwiftlyCore _core;
 
-    public RemoveMapCommand(ISwiftlyCore core, MapCycleManager cycleManager)
-    {
-        _core = core;
-        _cycleManager = cycleManager;
-    }
+	private readonly MapCycleManager _cycleManager;
 
-    public void Execute(ICommandContext context)
-    {
-        if (context.Args.Length < 1)
-        {
-            context.Reply(_core.Localizer["map_chooser.removemap.usage"]);
-            return;
-        }
+	public RemoveMapCommand(ISwiftlyCore core, MapCycleManager cycleManager)
+	{
+		_core = core;
+		_cycleManager = cycleManager;
+	}
 
-        string name = string.Join(" ", context.Args);
-
-        bool removed = _cycleManager.RemoveMap(name);
-        if (!removed)
-        {
-            context.Reply(_core.Localizer["map_chooser.cycle.not_found", name]);
-            return;
-        }
-
-        _core.PlayerManager.SendChat(_core.Localizer["map_chooser.prefix"] + " " + _core.Localizer["map_chooser.cycle.map_removed", name]);
-    }
+	public void Execute(ICommandContext context)
+	{
+		if (context.Args.Length < 1)
+		{
+			context.Reply(_core.Localizer["map_chooser.removemap.usage"]);
+			return;
+		}
+		string text = string.Join(" ", context.Args);
+		if (!_cycleManager.RemoveMap(text))
+		{
+			context.Reply(_core.Localizer["map_chooser.cycle.not_found", new object[1] { text }]);
+		}
+		else
+		{
+			_core.PlayerManager.SendChat(_core.Localizer["map_chooser.prefix"] + " " + _core.Localizer["map_chooser.cycle.map_removed", new object[1] { text }]);
+		}
+	}
 }

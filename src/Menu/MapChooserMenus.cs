@@ -1,88 +1,113 @@
-using MapChooser.Contract;
+using System;
+using System.Collections.Generic;
 using MapChooser.Helpers;
 using MapChooser.Models;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Menu;
 using SwiftlyS2.Shared.Menu.Components;
 using SwiftlyS2.Shared.Players;
+using SwiftlyS2.Shared.Translation;
 
 namespace MapChooser.Menu;
 
-/// <summary>The map menu (<see cref="MapChooserMenuIds.Hub"/>), built per player, and the way its pages open: as its child.</summary>
 public sealed class MapChooserMenus
 {
-    private readonly ISwiftlyCore _core;
-    private readonly MapChooserConfig _config;
-    private readonly EndOfMapVoteManager _eofManager;
-    private readonly Dictionary<string, Func<IPlayer, IMenu?>> _pages = new(StringComparer.Ordinal);
+	private readonly ISwiftlyCore _core;
 
-    public MapChooserMenus(ISwiftlyCore core, MapChooserConfig config, EndOfMapVoteManager eofManager)
-    {
-        _core = core;
-        _config = config;
-        _eofManager = eofManager;
-    }
+	private readonly MapChooserConfig _config;
 
-    /// <summary>What the hub entry with this page id opens: a builder that runs its command's checks, replying in chat, and returns null when one fails.</summary>
-    public void SetPage(string pageId, Func<IPlayer, IMenu?> build) => _pages[pageId] = build;
+	private readonly EndOfMapVoteManager _eofManager;
 
-    /// <summary>The hub as this player may use it now, or null when it would have no entries.</summary>
-    /// <remarks>Entries are plain submenus with fixed text and their page's id, left out rather than hidden, so a renderer can mirror them as navigation.</remarks>
-    public IMenu? BuildHub(IPlayer player)
-    {
-        var localizer = _core.Translation.GetPlayerLocalizer(player);
-        var entries = new List<IMenuComponent>();
+	private readonly Dictionary<string, Func<IPlayer, IMenu?>> _pages = new Dictionary<string, Func<IPlayer, IMenu>>(StringComparer.Ordinal);
 
-        if (_eofManager.IsVoteActive && !_config.DisableVoteMenuExit && _eofManager.CanVote(player))
-            entries.Add(Entry(localizer["map_chooser.hub.vote"], MapChooserMenuIds.Vote));
-        if (_config.Rtv.NominationEnabled)
-            entries.Add(Entry(localizer["map_chooser.hub.nominate"], MapChooserMenuIds.Nominate));
+	public MapChooserMenus(ISwiftlyCore core, MapChooserConfig config, EndOfMapVoteManager eofManager)
+	{
+		_core = core;
+		_config = config;
+		_eofManager = eofManager;
+	}
 
-        var admin = new List<IMenuComponent>();
-        AddAdminEntry(admin, player, localizer["map_chooser.hub.change_map"], MapChooserMenuIds.ChangeMap, _config.ChangeMapPermission);
-        AddAdminEntry(admin, player, localizer["map_chooser.hub.set_next_map"], MapChooserMenuIds.SetNextMap, _config.SetNextMapPermission);
-        AddAdminEntry(admin, player, localizer["map_chooser.hub.start_vote"], MapChooserMenuIds.StartVote, _config.MapsVotePermission);
-        AddAdminEntry(admin, player, localizer["map_chooser.hub.cycle"], MapChooserMenuIds.Cycle, _config.Cycle.CycleMenuPermission);
+	public void SetPage(string pageId, Func<IPlayer, IMenu?> build)
+	{
+		_pages[pageId] = build;
+	}
 
-        if (entries.Count > 0 && admin.Count > 0)
-            entries.Add(new DividerComponent());
-        entries.AddRange(admin);
+	public IMenu? BuildHub(IPlayer player)
+	{
+		ILocalizer playerLocalizer = _core.Translation.GetPlayerLocalizer(player);
+		List<IMenuComponent> list = new List<IMenuComponent>();
+		if (_eofManager.IsVoteActive && !_config.DisableVoteMenuExit && _eofManager.CanVote(player))
+		{
+			list.Add(Entry(playerLocalizer["map_chooser.hub.vote"], "mapchooser.eof-vote"));
+		}
+		if (_config.Rtv.NominationEnabled)
+		{
+			list.Add(Entry(playerLocalizer["map_chooser.hub.nominate"], "mapchooser.nominate"));
+		}
+		List<IMenuComponent> list2 = new List<IMenuComponent>();
+		AddAdminEntry(list2, player, playerLocalizer["map_chooser.hub.change_map"], "mapchooser.admin-change-map", _config.ChangeMapPermission);
+		AddAdminEntry(list2, player, playerLocalizer["map_chooser.hub.set_next_map"], "mapchooser.set-next-map", _config.SetNextMapPermission);
+		AddAdminEntry(list2, player, playerLocalizer["map_chooser.hub.start_vote"], "mapchooser.admin-maps-vote", _config.MapsVotePermission);
+		AddAdminEntry(list2, player, playerLocalizer["map_chooser.hub.cycle"], "mapchooser.cycle", _config.Cycle.CycleMenuPermission);
+		if (list.Count > 0 && list2.Count > 0)
+		{
+			list.Add(new DividerComponent());
+		}
+		list.AddRange(list2);
+		if (list.Count == 0)
+		{
+			return null;
+		}
+		IMenuBuilder menuBuilder = _core.CreateMapChooserMenu("mapchooser.hub");
+		menuBuilder.AddHeader(new TitleComponent(playerLocalizer["map_chooser.hub.title"])
+		{
+			Overflow = MenuTextOverflow.None
+		});
+		foreach (IMenuComponent item in list)
+		{
+			menuBuilder.Add(item);
+		}
+		return menuBuilder.Build();
+	}
 
-        if (entries.Count == 0) return null;
+	public IMenuSession Open(IPlayer player, IMenu page)
+	{
+		page.Parent = BuildHub(player);
+		return page.Open(player);
+	}
 
-        var builder = _core.Menu.CreateMenu(MapChooserMenuIds.Hub);
-        builder.AddHeader(new TitleComponent(localizer["map_chooser.hub.title"]) { Overflow = MenuTextOverflow.None });
-        foreach (var entry in entries)
-            builder.Add(entry);
+	private void AddAdminEntry(List<IMenuComponent> entries, IPlayer player, string text, string pageId, string permission)
+	{
+		if (HasPermission(player, permission))
+		{
+			entries.Add(Entry(text, pageId, permission));
+		}
+	}
 
-        return builder.Build();
-    }
+	private SubmenuComponent Entry(string text, string pageId, string? permission = null)
+	{
+		return new SubmenuComponent(text, (IMenuSession session) => BuildPage(session.Player, pageId, permission), pageId);
+	}
 
-    /// <summary>Opens a page as the hub's child; on its own when the player's hub would be empty.</summary>
-    public IMenuSession Open(IPlayer player, IMenu page)
-    {
-        page.Parent = BuildHub(player);
-        return page.Open(player);
-    }
+	private IMenu? BuildPage(IPlayer player, string pageId, string? permission)
+	{
+		if (permission != null && !HasPermission(player, permission))
+		{
+			return null;
+		}
+		if (!_pages.TryGetValue(pageId, out Func<IPlayer, IMenu> value))
+		{
+			return null;
+		}
+		return value(player);
+	}
 
-    private void AddAdminEntry(List<IMenuComponent> entries, IPlayer player, string text, string pageId, string permission)
-    {
-        if (HasPermission(player, permission))
-            entries.Add(Entry(text, pageId, permission));
-    }
-
-    // SubmenuComponent makes the hub the parent of the page it opens; a null page cancels the click.
-    private SubmenuComponent Entry(string text, string pageId, string? permission = null)
-        => new(text, session => BuildPage(session.Player, pageId, permission), pageId);
-
-    private IMenu? BuildPage(IPlayer player, string pageId, string? permission)
-    {
-        // Again on the click: a permission can be taken away while the hub is open.
-        if (permission is not null && !HasPermission(player, permission)) return null;
-        return _pages.TryGetValue(pageId, out var build) ? build(player) : null;
-    }
-
-    // SwiftlyS2's rule for a command's permission: a blank one lets everyone in.
-    private bool HasPermission(IPlayer player, string permission)
-        => string.IsNullOrWhiteSpace(permission) || _core.Permission.PlayerHasPermission(player.SteamID, permission);
+	private bool HasPermission(IPlayer player, string permission)
+	{
+		if (!string.IsNullOrWhiteSpace(permission))
+		{
+			return _core.Permission.PlayerHasPermission(player.SteamID, permission);
+		}
+		return true;
+	}
 }

@@ -1,46 +1,50 @@
-﻿using MapChooser.Contract;
-using MapChooser.Models;
+using System;
+using System.Threading.Tasks;
 using MapChooser.Helpers;
+using MapChooser.Models;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Menu;
 using SwiftlyS2.Shared.Menu.Components;
 using SwiftlyS2.Shared.Players;
+using SwiftlyS2.Shared.Translation;
 
 namespace MapChooser.Menu;
 
 public class AdminChangeMapMenu
 {
-    private readonly ISwiftlyCore _core;
-    private readonly MapLister _mapLister;
+	private readonly ISwiftlyCore _core;
 
-    public AdminChangeMapMenu(ISwiftlyCore core, MapLister mapLister)
-    {
-        _core = core;
-        _mapLister = mapLister;
-    }
+	private readonly MapLister _mapLister;
 
-    public IMenu Build(IPlayer player, Action<IPlayer, string> onChangeMap)
-    {
-        var localizer = _core.Translation.GetPlayerLocalizer(player);
-        var builder = _core.Menu.CreateMenu(MapChooserMenuIds.ChangeMap);
-        builder.AddHeader(new TitleComponent(localizer["map_chooser.change_map.title"] ?? "Change map to:") { Overflow = MenuTextOverflow.None });
-        foreach (var map in _mapLister.Maps)
-        {
-            var option = new ButtonComponent(map.Name, ctx =>
-            {
-                _core.Scheduler.NextTick(() => {
-                    onChangeMap(ctx.Player, map.Name);
-                    ctx.Session.Dismiss();
-                });
-                return ValueTask.CompletedTask;
-            });
-            option.Style = option.Style.WithColor("#90EE90");
-            // A row's Tag is the map's name, which IMapChooserApi.GetMap resolves.
-            option.Tag = map.Name;
+	public AdminChangeMapMenu(ISwiftlyCore core, MapLister mapLister)
+	{
+		_core = core;
+		_mapLister = mapLister;
+	}
 
-            builder.Add(option);
-        }
-
-        return builder.Build().WithDefaultOption();
-    }
+	public IMenu Build(IPlayer player, Action<IPlayer, string> onChangeMap)
+	{
+		ILocalizer playerLocalizer = _core.Translation.GetPlayerLocalizer(player);
+		IMenuBuilder menuBuilder = _core.CreateMapChooserMenu("mapchooser.admin-change-map");
+		menuBuilder.AddHeader(new TitleComponent(playerLocalizer["map_chooser.change_map.title"] ?? "Change map to:")
+		{
+			Overflow = MenuTextOverflow.None
+		});
+		foreach (Map map in _mapLister.Maps)
+		{
+			ButtonComponent buttonComponent = new ButtonComponent(map.Name, delegate(MenuActionContext ctx)
+			{
+				_core.Scheduler.NextTick(delegate
+				{
+					onChangeMap(ctx.Player, map.Name);
+					ctx.Session.Dismiss();
+				});
+				return ValueTask.CompletedTask;
+			});
+			buttonComponent.Style = buttonComponent.Style.WithColor("#90EE90");
+			buttonComponent.Tag = map.Name;
+			menuBuilder.Add(buttonComponent);
+		}
+		return menuBuilder.Build().WithDefaultOption();
+	}
 }

@@ -1,4 +1,17 @@
 {
+  "map_chooser.extension.unavailable": "Extension is unavailable: check quota, active limits and initialized round state.",
+  "map_chooser.extension.preview": "[DRY RUN] Proposed extension only; no engine changes or quota consumed: {0}",
+  "map_chooser.extension.failed": "Extension write failed. Engine state may be partly changed; an administrator must inspect it.",
+  "map_chooser.extension.applied": "Extended by {0} minute(s), {1} round(s). Extensions remaining: {2} (-1 = unlimited/admin).",
+  "map_chooser.extension.no_permission": "You do not have permission to use this extension command.",
+  "map_chooser.extension.usage": "Usage: css_extend [minutes], with a whole number between 1 and {0}.",
+  "map_chooser.extension.busy": "Extension is blocked during warmup, another vote or a map change.",
+  "map_chooser.extension.vip_started": "A VIP has started an extension vote. Use !revote to reopen your ballot.",
+  "map_chooser.extension.vip_title": "Extend the current map?",
+  "map_chooser.extension.yes": "Yes",
+  "map_chooser.extension.no": "No",
+  "map_chooser.extension.recorded": "Extension vote recorded. Use !revote to change your choice.",
+  "map_chooser.extension.vip_failed": "Extension vote did not pass. Yes: {0}; No: {1}.",
   "map_chooser.prefix": "[ [darkred]MapChooser [default]]",
   "map_chooser.rtv.voted": "[green]{0}[default] has voted to change the map. ([darkred]{1}[default]/[green]{2}[default])",
   "map_chooser.rtv.already_voted": "You have already voted to change the map.",
@@ -93,5 +106,10 @@
   "map_chooser.hub.empty": "There is nothing to open right now.",
   "map_chooser.nominate.reason.cooldown": "Played recently",
   "map_chooser.nominate.reason.too_few": "Needs {0} players",
-  "map_chooser.nominate.reason.too_many": "Up to {0} players"
+  "map_chooser.nominate.reason.too_many": "Up to {0} players",
+  "map_chooser.numeric.page": "Page ",
+  "map_chooser.numeric.previous": "7. Previous",
+  "map_chooser.numeric.next": "8. Next",
+  "map_chooser.numeric.close": " | 9. Close",
+  "map_chooser.numeric.locked": " | 9. Locked"
 }

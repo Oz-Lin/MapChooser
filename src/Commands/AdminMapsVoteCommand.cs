@@ -1,48 +1,54 @@
-using MapChooser.Models;
+using System.Collections.Generic;
 using MapChooser.Dependencies;
 using MapChooser.Helpers;
+using MapChooser.Menu;
+using MapChooser.Models;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Commands;
 using SwiftlyS2.Shared.Menu;
 using SwiftlyS2.Shared.Players;
-using MapChooser.Menu;
 
 namespace MapChooser.Commands;
 
 public class AdminMapsVoteCommand
 {
-    private readonly ISwiftlyCore _core;
-    private readonly PluginState _state;
-    private readonly MapLister _mapLister;
-    private readonly EndOfMapVoteManager _eofManager;
-    private readonly MapChooserConfig _config;
-    private readonly MapChooserMenus _menus;
+	private readonly ISwiftlyCore _core;
 
-    public AdminMapsVoteCommand(ISwiftlyCore core, PluginState state, MapLister mapLister, EndOfMapVoteManager eofManager, MapChooserConfig config, MapChooserMenus menus)
-    {
-        _core = core;
-        _state = state;
-        _mapLister = mapLister;
-        _eofManager = eofManager;
-        _config = config;
-        _menus = menus;
-    }
+	private readonly PluginState _state;
 
-    public void Execute(ICommandContext context)
-    {
-        if (!context.IsSentByPlayer)
-        {
-            context.Reply("This command can only be used by players.");
-            return;
-        }
+	private readonly MapLister _mapLister;
 
-        var player = context.Sender!;
-        _menus.Open(player, BuildMenu(player));
-    }
+	private readonly EndOfMapVoteManager _eofManager;
 
-    /// <summary>The page that starts a vote on the maps an admin ticks; the command's permission is the only check before it.</summary>
-    public IMenu BuildMenu(IPlayer player) => new AdminMapsVoteMenu(_core, _mapLister, _eofManager).Build(player,
-        maps => _eofManager.ScheduleCustomVote(maps, CountdownSeconds, _config.EndOfMap.VoteDuration));
+	private readonly MapChooserConfig _config;
 
-    private const int CountdownSeconds = 5;
+	private readonly MapChooserMenus _menus;
+
+	private const int CountdownSeconds = 5;
+
+	public AdminMapsVoteCommand(ISwiftlyCore core, PluginState state, MapLister mapLister, EndOfMapVoteManager eofManager, MapChooserConfig config, MapChooserMenus menus)
+	{
+		_core = core;
+		_state = state;
+		_mapLister = mapLister;
+		_eofManager = eofManager;
+		_config = config;
+		_menus = menus;
+	}
+
+	public void Execute(ICommandContext context)
+	{
+		if (!context.IsSentByPlayer)
+		{
+			context.Reply("This command can only be used by players.");
+			return;
+		}
+		IPlayer sender = context.Sender;
+		_menus.Open(sender, BuildMenu(sender));
+	}
+
+	public IMenu BuildMenu(IPlayer player)
+	{
+		return new AdminMapsVoteMenu(_core, _mapLister, _eofManager).Build(player, (List<string> maps) => _eofManager.ScheduleCustomVote(maps, 5, _config.EndOfMap.VoteDuration));
+	}
 }

@@ -1,57 +1,84 @@
-using MapChooser.Models;
-using MapChooser.Helpers;
 using MapChooser.Dependencies;
+using MapChooser.Helpers;
+using MapChooser.Models;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Commands;
 using SwiftlyS2.Shared.Menu;
 using SwiftlyS2.Shared.Players;
+using SwiftlyS2.Shared.SchemaDefinitions;
+using SwiftlyS2.Shared.Translation;
 
 namespace MapChooser.Commands;
 
 public class RevoteCommand
 {
-    private readonly ISwiftlyCore _core;
-    private readonly PluginState _state;
-    private readonly EndOfMapVoteManager _eofManager;
-    private readonly MapChooserConfig _config;
+	private readonly ISwiftlyCore _core;
 
-    public RevoteCommand(ISwiftlyCore core, PluginState state, EndOfMapVoteManager eofManager, MapChooserConfig config)
-    {
-        _core = core;
-        _state = state;
-        _eofManager = eofManager;
-        _config = config;
-    }
+	private readonly PluginState _state;
 
-    public void Execute(ICommandContext context)
-    {
-        if (!context.IsSentByPlayer) return;
+	private readonly EndOfMapVoteManager _eofManager;
 
-        var player = context.Sender!;
-        if (!CanRevote(player)) return;
+	private readonly MapChooserConfig _config;
 
-        _eofManager.OpenVoteMenu(player);
-    }
+	private readonly VipExtendVoteManager? _vipVote;
 
-    /// <summary>The ballot <c>!revote</c> reopens, behind its checks; null, with the reason in chat, when one fails.</summary>
-    public IMenu? BuildMenu(IPlayer player) => CanRevote(player) ? _eofManager.BuildBallot(player) : null;
+	public RevoteCommand(ISwiftlyCore core, PluginState state, EndOfMapVoteManager eofManager, MapChooserConfig config, VipExtendVoteManager? vipVote = null)
+	{
+		_core = core;
+		_state = state;
+		_eofManager = eofManager;
+		_config = config;
+		_vipVote = vipVote;
+	}
 
-    private bool CanRevote(IPlayer player)
-    {
-        var localizer = _core.Translation.GetPlayerLocalizer(player);
+	public void Execute(ICommandContext context)
+	{
+		if (context.IsSentByPlayer)
+		{
+			IPlayer sender = context.Sender;
+			VipExtendVoteManager? vipVote = _vipVote;
+			if (vipVote != null && vipVote.IsActive)
+			{
+				_vipVote.OpenBallot(sender);
+			}
+			else if (CanRevote(sender))
+			{
+				_eofManager.OpenVoteMenu(sender);
+			}
+		}
+	}
 
-        if (!_config.AllowSpectatorsToVote && player.Controller?.TeamNum == 1)
-        {
-            player.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.general.validation.spectator"]);
-            return false;
-        }
+	public IMenu? BuildMenu(IPlayer player)
+	{
+		VipExtendVoteManager? vipVote = _vipVote;
+		if (vipVote == null || !vipVote.IsActive)
+		{
+			if (!CanRevote(player))
+			{
+				return null;
+			}
+			return _eofManager.BuildBallot(player);
+		}
+		return _vipVote.BuildBallot(player);
+	}
 
-        if (!_state.EofVoteHappening)
-        {
-            player.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.revote.no_vote_active"]);
-            return false;
-        }
-
-        return true;
-    }
+	private bool CanRevote(IPlayer player)
+	{
+		ILocalizer playerLocalizer = _core.Translation.GetPlayerLocalizer(player);
+		if (!_config.AllowSpectatorsToVote)
+		{
+			CCSPlayerController controller = player.Controller;
+			if (((controller != null) ? new byte?(controller.TeamNum) : ((byte?)null)) == 1)
+			{
+				player.SendChat(playerLocalizer["map_chooser.prefix"] + " " + playerLocalizer["map_chooser.general.validation.spectator"]);
+				return false;
+			}
+		}
+		if (!_state.EofVoteHappening)
+		{
+			player.SendChat(playerLocalizer["map_chooser.prefix"] + " " + playerLocalizer["map_chooser.revote.no_vote_active"]);
+			return false;
+		}
+		return true;
+	}
 }

@@ -1,4 +1,17 @@
 {
+  "map_chooser.extension.unavailable": "暂时无法延期：请检查剩余次数、地图时限和当前回合是否已初始化。",
+  "map_chooser.extension.preview": "[演练] 仅预览延期，不修改游戏或扣减次数：{0}",
+  "map_chooser.extension.failed": "延期写入失败，游戏参数可能已部分修改，请管理员检查。",
+  "map_chooser.extension.applied": "已延长 {0} 分钟、{1} 回合。剩余延期次数：{2}（-1 表示无限或管理员操作）。",
+  "map_chooser.extension.no_permission": "你没有使用此延期指令的权限。",
+  "map_chooser.extension.usage": "用法：css_extend [分钟]，请输入 1 到 {0} 之间的整数。",
+  "map_chooser.extension.busy": "热身、其他投票或换图期间不能发起延期。",
+  "map_chooser.extension.vip_started": "VIP 发起了延期投票，输入 !revote 可重新打开选票。",
+  "map_chooser.extension.vip_title": "是否延长当前地图？",
+  "map_chooser.extension.yes": "同意",
+  "map_chooser.extension.no": "不同意",
+  "map_chooser.extension.recorded": "延期投票已记录，输入 !revote 可修改选择。",
+  "map_chooser.extension.vip_failed": "延期投票未通过，同意：{0}；不同意：{1}。",
   "map_chooser.prefix": "[ [darkred]地图投票 [default]]",
   "map_chooser.rtv.voted": "[green]{0}[default] 投票更换地图。([darkred]{1}[default]/[green]{2}[default])",
   "map_chooser.rtv.already_voted": "你已经投票更换地图。",
@@ -93,5 +106,10 @@
   "map_chooser.hub.empty": "当前没有可打开的内容。",
   "map_chooser.nominate.reason.cooldown": "最近玩过",
   "map_chooser.nominate.reason.too_few": "需要 {0} 名玩家",
-  "map_chooser.nominate.reason.too_many": "最多 {0} 名玩家"
+  "map_chooser.nominate.reason.too_many": "最多 {0} 名玩家",
+  "map_chooser.numeric.page": "页码 ",
+  "map_chooser.numeric.previous": "7. 上一页",
+  "map_chooser.numeric.next": "8. 下一页",
+  "map_chooser.numeric.close": " | 9. 关闭",
+  "map_chooser.numeric.locked": " | 9. 已锁定"
 }

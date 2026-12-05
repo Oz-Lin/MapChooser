@@ -1,72 +1,78 @@
+using System;
+using System.Threading.Tasks;
 using MapChooser.Contract;
-using MapChooser.Models;
-using MapChooser.Dependencies;
 using MapChooser.Helpers;
+using MapChooser.Models;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Menu;
 using SwiftlyS2.Shared.Menu.Components;
 using SwiftlyS2.Shared.Players;
 using SwiftlyS2.Shared.Translation;
-using System.Threading.Tasks;
 
 namespace MapChooser.Menu;
 
 public class NominateMenu
 {
-    private readonly ISwiftlyCore _core;
-    private readonly MapLister _mapLister;
-    private readonly MapCooldown _mapCooldown;
+	private readonly ISwiftlyCore _core;
 
-    public NominateMenu(ISwiftlyCore core, MapLister mapLister, MapCooldown mapCooldown)
-    {
-        _core = core;
-        _mapLister = mapLister;
-        _mapCooldown = mapCooldown;
-    }
+	private readonly MapLister _mapLister;
 
-    public IMenu Build(IPlayer player, Action<IPlayer, string> onNominate)
-        => Build(player, onNominate, null);
+	private readonly MapCooldown _mapCooldown;
 
-    internal IMenu Build(IPlayer player, Action<IPlayer, string> onNominate, IReadOnlyList<Map>? matches)
-    {
-        var localizer = _core.Translation.GetPlayerLocalizer(player);
-        _core.TryGetEngineSnapshot(out var currentMapId, out var currentWorkshopId, out _);
-        var builder = _core.Menu.CreateMenu(MapChooserMenuIds.Nominate);
-        builder.AddHeader(new TitleComponent(localizer["map_chooser.nominate.title"] ?? "Nominate a map:") { Overflow = MenuTextOverflow.None });
-        var playerCount = MapAvailability.CountHumans(_core);
-        foreach (var map in matches ?? _mapLister.Maps)
-        {
-            var availability = MapAvailability.Of(map, currentMapId, currentWorkshopId, _mapCooldown, playerCount);
-            if (availability == MapChooserAvailability.CurrentMap) continue;
+	public NominateMenu(ISwiftlyCore core, MapLister mapLister, MapCooldown mapCooldown)
+	{
+		_core = core;
+		_mapLister = mapLister;
+		_mapCooldown = mapCooldown;
+	}
 
-            var option = new ButtonComponent(map.Name, ctx =>
-            {
-                _core.Scheduler.NextTick(() => {
-                    onNominate(ctx.Player, map.Name);
-                    ctx.Session.Dismiss();
-                });
-                return ValueTask.CompletedTask;
-            });
-            option.Style = option.Style.WithColor("#90EE90");
-            // A row's Tag is the map's name, which IMapChooserApi.GetMap resolves.
-            option.Tag = map.Name;
-            if (Reason(localizer, map, availability) is { } reason)
-            {
-                option.Enabled = false;
-                option.Comment = reason;
-            }
+	public IMenu Build(IPlayer player, Action<IPlayer, string> onNominate)
+	{
+		ILocalizer playerLocalizer = _core.Translation.GetPlayerLocalizer(player);
+		_core.TryGetEngineSnapshot(out string mapName, out string workshopId, out float _);
+		IMenuBuilder menuBuilder = _core.CreateMapChooserMenu("mapchooser.nominate");
+		menuBuilder.AddHeader(new TitleComponent(playerLocalizer["map_chooser.nominate.title"] ?? "Nominate a map:")
+		{
+			Overflow = MenuTextOverflow.None
+		});
+		int humans = MapAvailability.CountHumans(_core);
+		foreach (Map map in _mapLister.Maps)
+		{
+			MapChooserAvailability mapChooserAvailability = MapAvailability.Of(map, mapName, workshopId, _mapCooldown, humans);
+			if (mapChooserAvailability == MapChooserAvailability.CurrentMap)
+			{
+				continue;
+			}
+			ButtonComponent buttonComponent = new ButtonComponent(map.Name, delegate(MenuActionContext ctx)
+			{
+				_core.Scheduler.NextTick(delegate
+				{
+					onNominate(ctx.Player, map.Name);
+					ctx.Session.Dismiss();
+				});
+				return ValueTask.CompletedTask;
+			});
+			buttonComponent.Style = buttonComponent.Style.WithColor("#90EE90");
+			buttonComponent.Tag = map.Name;
+			string text = Reason(playerLocalizer, map, mapChooserAvailability);
+			if (text != null)
+			{
+				buttonComponent.Enabled = false;
+				buttonComponent.Comment = text;
+			}
+			menuBuilder.Add(buttonComponent);
+		}
+		return menuBuilder.Build().WithDefaultOption();
+	}
 
-            builder.Add(option);
-        }
-
-        return builder.Build().WithDefaultOption();
-    }
-
-    private static string? Reason(ILocalizer localizer, Map map, MapChooserAvailability availability) => availability switch
-    {
-        MapChooserAvailability.Cooldown => localizer["map_chooser.nominate.reason.cooldown"],
-        MapChooserAvailability.TooFewPlayers => localizer["map_chooser.nominate.reason.too_few", map.MinPlayers],
-        MapChooserAvailability.TooManyPlayers => localizer["map_chooser.nominate.reason.too_many", map.MaxPlayers],
-        _ => null,
-    };
+	private static string? Reason(ILocalizer localizer, Map map, MapChooserAvailability availability)
+	{
+		return availability switch
+		{
+			MapChooserAvailability.Cooldown => localizer["map_chooser.nominate.reason.cooldown"],
+			MapChooserAvailability.TooFewPlayers => localizer["map_chooser.nominate.reason.too_few", new object[1] { map.MinPlayers }],
+			MapChooserAvailability.TooManyPlayers => localizer["map_chooser.nominate.reason.too_many", new object[1] { map.MaxPlayers }],
+			_ => null,
+		};
+	}
 }

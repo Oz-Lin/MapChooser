@@ -1,57 +1,60 @@
-using MapChooser.Models;
-using MapChooser.Dependencies;
+using System;
+using System.Linq;
+using System.Threading.Tasks;
 using MapChooser.Helpers;
+using MapChooser.Models;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Menu;
 using SwiftlyS2.Shared.Menu.Components;
 using SwiftlyS2.Shared.Players;
-using System.Threading.Tasks;
+using SwiftlyS2.Shared.Translation;
 
 namespace MapChooser.Menu;
 
 public class VotemapMenu
 {
-    private readonly ISwiftlyCore _core;
-    private readonly MapLister _mapLister;
-    private readonly MapCooldown _mapCooldown;
+	private readonly ISwiftlyCore _core;
 
-    public VotemapMenu(ISwiftlyCore core, MapLister mapLister, MapCooldown mapCooldown)
-    {
-        _core = core;
-        _mapLister = mapLister;
-        _mapCooldown = mapCooldown;
-    }
+	private readonly MapLister _mapLister;
 
-    public void Show(IPlayer player, Action<IPlayer, string> onVote)
-    {
-        var localizer = _core.Translation.GetPlayerLocalizer(player);
-        var currentMapName = _core.ConVar.FindAsString("mapname")?.ValueAsString;
-        var builder = _core.Menu.CreateMenu("mapchooser.votemap");
-        builder.AddHeader(new TitleComponent(localizer["map_chooser.votemap.title"] ?? "Vote for the next map:") { Overflow = MenuTextOverflow.None });
-        var playerCount = _core.PlayerManager.GetAllPlayers()
-            .Count(p => p.IsValid && !p.IsFakeClient);
-        foreach (var map in _mapLister.Maps)
-        {
-            if (!string.IsNullOrEmpty(currentMapName) && map.Id != null && map.Id.Equals(currentMapName, StringComparison.OrdinalIgnoreCase)) continue;
-            if (_mapCooldown.IsMapInCooldown(map)) continue;
-            if (!map.IsValidForPlayerCount(playerCount)) continue;
+	private readonly MapCooldown _mapCooldown;
 
-            var option = new ButtonComponent(map.Name, ctx =>
-            {
-                _core.Scheduler.NextTick(() => {
-                    onVote(ctx.Player, map.Name);
-                    ctx.Session.Close();
-                });
-                return ValueTask.CompletedTask;
-            });
-            option.Style = option.Style.WithColor("#90EE90");
-            // A row's Tag is the map's name, which IMapChooserApi.GetMap resolves.
-            option.Tag = map.Name;
+	public VotemapMenu(ISwiftlyCore core, MapLister mapLister, MapCooldown mapCooldown)
+	{
+		_core = core;
+		_mapLister = mapLister;
+		_mapCooldown = mapCooldown;
+	}
 
-            builder.Add(option);
-        }
-
-        var menu = builder.Build().WithDefaultOption();
-        menu.Open(player);
-    }
+	public void Show(IPlayer player, Action<IPlayer, string> onVote)
+	{
+		ILocalizer playerLocalizer = _core.Translation.GetPlayerLocalizer(player);
+		string value = _core.ConVar.FindAsString("mapname")?.ValueAsString;
+		IMenuBuilder menuBuilder = _core.CreateMapChooserMenu("mapchooser.votemap");
+		menuBuilder.AddHeader(new TitleComponent(playerLocalizer["map_chooser.votemap.title"] ?? "Vote for the next map:")
+		{
+			Overflow = MenuTextOverflow.None
+		});
+		int playerCount = _core.PlayerManager.GetAllPlayers().Count((IPlayer p) => p.IsValid && !p.IsFakeClient);
+		foreach (Map map in _mapLister.Maps)
+		{
+			if ((!string.IsNullOrEmpty(value) && map.Id != null && map.Id.Equals(value, StringComparison.OrdinalIgnoreCase)) || _mapCooldown.IsMapInCooldown(map) || !map.IsValidForPlayerCount(playerCount))
+			{
+				continue;
+			}
+			ButtonComponent buttonComponent = new ButtonComponent(map.Name, delegate(MenuActionContext ctx)
+			{
+				_core.Scheduler.NextTick(delegate
+				{
+					onVote(ctx.Player, map.Name);
+					ctx.Session.Close();
+				});
+				return ValueTask.CompletedTask;
+			});
+			buttonComponent.Style = buttonComponent.Style.WithColor("#90EE90");
+			buttonComponent.Tag = map.Name;
+			menuBuilder.Add(buttonComponent);
+		}
+		menuBuilder.Build().WithDefaultOption().Open(player);
+	}
 }

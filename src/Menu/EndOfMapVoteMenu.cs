@@ -1,66 +1,65 @@
-using MapChooser.Contract;
-using MapChooser.Models;
-using MapChooser.Dependencies;
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using MapChooser.Helpers;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Menu;
 using SwiftlyS2.Shared.Menu.Components;
 using SwiftlyS2.Shared.Players;
-using System.Threading.Tasks;
+using SwiftlyS2.Shared.Translation;
 
 namespace MapChooser.Menu;
 
 public class EndOfMapVoteMenu
 {
-    private readonly ISwiftlyCore _core;
-    private readonly MapCooldown _mapCooldown;
+	private readonly ISwiftlyCore _core;
 
-    public EndOfMapVoteMenu(ISwiftlyCore core, MapCooldown mapCooldown)
-    {
-        _core = core;
-        _mapCooldown = mapCooldown;
-    }
+	private readonly MapCooldown _mapCooldown;
 
-    public IMenu Build(IPlayer player, List<string> mapsInVote, Action<IPlayer, string> onVote, bool disableExit = false)
-    {
-        var localizer = _core.Translation.GetPlayerLocalizer(player);
-        // WithAction registers the unbound Close for the whole menu id, so the closable variant needs an id of its own.
-        var builder = _core.Menu.CreateMenu(disableExit ? MapChooserMenuIds.LockedVote : MapChooserMenuIds.Vote);
-        builder.AddHeader(new TitleComponent(localizer["map_chooser.vote.title"] ?? "Vote for the next map:") { Overflow = MenuTextOverflow.None });
-        if (disableExit)
-        {
-            builder.WithAction(MenuActions.Close.Name, MenuKey.None);
-        }
-        foreach (var map in mapsInVote)
-        {
-            string displayName = map;
-            bool isExtend = map == IMapChooserApi.ExtendOption;
-            if (isExtend)
-            {
-                displayName = localizer["map_chooser.extend_option"];
-            }
+	public EndOfMapVoteMenu(ISwiftlyCore core, MapCooldown mapCooldown)
+	{
+		_core = core;
+		_mapCooldown = mapCooldown;
+	}
 
-            Func<MenuActionContext, ValueTask> select = ctx =>
-            {
-                _core.Scheduler.NextTick(() => {
-                    onVote(ctx.Player, map);
-                });
-                return ValueTask.CompletedTask;
-            };
-
-            var option = new ButtonComponent(displayName, select)
-            {
-                // A row's Tag is the option it stands for, so any renderer can identify it.
-                Tag = map,
-            };
-            option.Style = option.Style.WithColor(isExtend ? "#FFA500" : "#90EE90");
-            option.Enabled = isExtend || !_mapCooldown.IsMapInCooldown(map);
-
-            builder.Add(option);
-        }
-
-        var menu = builder.Build().WithDefaultOption();
-        menu.Tag = "EofVoteMenu";
-        return menu;
-    }
+	public IMenu Build(IPlayer player, List<string> mapsInVote, Action<IPlayer, string> onVote, bool disableExit = false)
+	{
+		ILocalizer playerLocalizer = _core.Translation.GetPlayerLocalizer(player);
+		IMenuBuilder menuBuilder = _core.CreateMapChooserMenu(disableExit ? "mapchooser.eof-vote.locked" : "mapchooser.eof-vote");
+		menuBuilder.AddHeader(new TitleComponent(playerLocalizer["map_chooser.vote.title"] ?? "Vote for the next map:")
+		{
+			Overflow = MenuTextOverflow.None
+		});
+		if (disableExit)
+		{
+			menuBuilder.WithAction(MenuActions.Close.Name, MenuKey.None);
+		}
+		foreach (string map in mapsInVote)
+		{
+			string text = map;
+			bool flag = map == "map_chooser.extend_option";
+			if (flag)
+			{
+				text = playerLocalizer["map_chooser.extend_option"];
+			}
+			Func<MenuActionContext, ValueTask> onSelect = delegate(MenuActionContext ctx)
+			{
+				_core.Scheduler.NextTick(delegate
+				{
+					onVote(ctx.Player, map);
+				});
+				return ValueTask.CompletedTask;
+			};
+			ButtonComponent buttonComponent = new ButtonComponent(text, onSelect)
+			{
+				Tag = map
+			};
+			buttonComponent.Style = buttonComponent.Style.WithColor(flag ? "#FFA500" : "#90EE90");
+			buttonComponent.Enabled = flag || !_mapCooldown.IsMapInCooldown(map);
+			menuBuilder.Add(buttonComponent);
+		}
+		IMenu menu = menuBuilder.Build().WithDefaultOption();
+		menu.Tag = "EofVoteMenu";
+		return menu;
+	}
 }

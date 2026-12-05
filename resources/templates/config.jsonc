@@ -7,11 +7,14 @@
             "MinPlayers": 0,
             "MinRounds": 0,
             "ChangeMapImmediately": true,
-            "TwoStage": false,
             "MapsToShow": 3,
             "VoteDuration": 30,
             "VotePercentage": 60,
-            "VoteCooldownTime": 300
+            "VoteCooldownTime": 300,
+            "AllowExtend": false,
+            "RoundBased": true,
+            "ExtendTimeStep": 15,
+            "ExtendRoundStep": 5
         },
         "Votemap": {
             "Enabled": true,
@@ -29,14 +32,18 @@
             "AllowExtend": true,
             "ExtendTimeStep": 15,
             "ExtendRoundStep": 5,
-            "ExtendLimit": 3
+            "ExtendLimit": 3,
+            "RoundBased": true
         },
         "ExtendMap": {
             "Enabled": true,
             "EnabledInWarmup": false,
             "MinPlayers": 0,
             "MinRounds": 0,
-            "VotePercentage": 60
+            "VotePercentage": 60,
+            "RoundBased": true,
+            "ExtendTimeStep": 15,
+            "ExtendRoundStep": 5
         },
         "MapsInCooldown": 3,
         "Commands": {
@@ -49,12 +56,14 @@
             "Votemap": "votemap",
             "Revote": "revote",
             "SetNextMap": "setnextmap",
-            "Extend": "ext,extendmap",
+            "Extend": "ext,extendmap,css_ext,css_extendmap",
             "MapsVote": "mapsvote",
             "MapList": "maplist",
             "AddMap": "addmap",
             "RemoveMap": "removemap",
-            "CycleMenu": "cyclemenu,mapcycle"
+            "CycleMenu": "cyclemenu,mapcycle",
+            "AdminExtend": "extend,css_extend",
+            "VipExtend": "voteextend,ve,css_voteextend,css_ve"
         },
         "Cycle": {
             "Enabled": true,
@@ -67,6 +76,29 @@
         "DisableVoteMenuExit": false,
         "DetailedLogging": false,
         "SetNextMapPermission": "admin.changemap",
-        "MapsVotePermission": "admin.mapsvote"
+        "MapsVotePermission": "admin.mapsvote",
+        "AdminExtend": {
+            "Enabled": false,
+            "Permission": "admin.changemap",
+            "RoundBased": true,
+            "DefaultMinutes": 15,
+            "MaxMinutes": 60
+        },
+        "VipExtend": {
+            "Enabled": false,
+            "Permission": "vip.voteextend",
+            "RoundBased": true,
+            "ExtendTimeStep": 15,
+            "ExtendRoundStep": 0,
+            "ExtendLimit": 3,
+            "VoteDuration": 30,
+            "VotePercentage": 60,
+            "LegacyPlurality": false
+        },
+        "ExtensionSafety": {
+            "MaxCurrentRoundSeconds": 32767
+        },
+        "CompatibilityDryRun": false,
+        "NumericMenuCompatibility": false
     }
 }

@@ -1,165 +1,210 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using MapChooser.Contract;
-using MapChooser.Models;
 using MapChooser.Dependencies;
 using MapChooser.Helpers;
+using MapChooser.Menu;
+using MapChooser.Models;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Commands;
 using SwiftlyS2.Shared.Menu;
 using SwiftlyS2.Shared.Players;
+using SwiftlyS2.Shared.SchemaDefinitions;
+using SwiftlyS2.Shared.Translation;
 
-using MapChooser.Menu;
 namespace MapChooser.Commands;
 
 public class NominateCommand
 {
-    private readonly ISwiftlyCore _core;
-    private readonly PluginState _state;
-    private readonly MapLister _mapLister;
-    private readonly MapCooldown _mapCooldown;
-    private readonly MapChooserConfig _config;
-    private readonly MapChooserMenus _menus;
+	private readonly ISwiftlyCore _core;
 
+	private readonly PluginState _state;
 
-    public NominateCommand(ISwiftlyCore core, PluginState state, MapLister mapLister, MapCooldown mapCooldown, MapChooserConfig config, MapChooserMenus menus)
-    {
-        _core = core;
-        _state = state;
-        _mapLister = mapLister;
-        _mapCooldown = mapCooldown;
-        _config = config;
-        _menus = menus;
-    }
+	private readonly MapLister _mapLister;
 
-    public void Execute(ICommandContext context)
-    {
-        if (!context.IsSentByPlayer || context.Sender is not { IsValid: true } player || !CanNominate(player)) return;
+	private readonly MapCooldown _mapCooldown;
 
-        string query = string.Join(" ", context.Args).Trim();
-        if (query.Length == 0)
-        {
-            _menus.Open(player, BuildPage(player));
-            return;
-        }
+	private readonly MapChooserConfig _config;
 
-        // An exact display name (or map/workshop ID) always wins, even if currently unavailable.
-        // Do not silently nominate a different map when the requested one is on cooldown.
-        var exact = FindByName(query) ?? _mapLister.Maps.FirstOrDefault(map =>
-            string.Equals(map.Id, query, StringComparison.OrdinalIgnoreCase));
-        if (exact is not null)
-        {
-            TryNominate(player, exact);
-            return;
-        }
+	private readonly MapChooserMenus _menus;
 
-        var matches = _mapLister.Maps
-            .Where(map => map.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(map => map.Name.StartsWith(query, StringComparison.OrdinalIgnoreCase))
-            .ThenBy(map => map.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+	public NominateCommand(ISwiftlyCore core, PluginState state, MapLister mapLister, MapCooldown mapCooldown, MapChooserConfig config, MapChooserMenus menus)
+	{
+		_core = core;
+		_state = state;
+		_mapLister = mapLister;
+		_mapCooldown = mapCooldown;
+		_config = config;
+		_menus = menus;
+	}
 
-        if (matches.Count == 0)
-        {
-            ReplyNotFound(player, query);
-            return;
-        }
+	public void Execute(ICommandContext context)
+	{
+		if (!context.IsSentByPlayer)
+		{
+			return;
+		}
+		IPlayer sender = context.Sender;
+		if (CanNominate(sender))
+		{
+			string text = ((context.Args.Length != 0) ? context.Args[0] : null);
+			if (string.IsNullOrEmpty(text))
+			{
+				_menus.Open(sender, BuildPage(sender));
+			}
+			else
+			{
+				OzlinHandleNominationQuery(sender, text);
+			}
+		}
+	}
 
-        GetCurrentMap(out var mapId, out var workshopId);
-        var humans = MapAvailability.CountHumans(_core);
-        var available = matches.Where(map =>
-            MapAvailability.Of(map, mapId, workshopId, _mapCooldown, humans) == MapChooserAvailability.Available).ToList();
+	public IMenu? BuildMenu(IPlayer player)
+	{
+		if (!CanNominate(player))
+		{
+			return null;
+		}
+		return BuildPage(player);
+	}
 
-        if (available.Count == 1)
-            TryNominate(player, available[0]);
-        else if (available.Count > 1)
-            _menus.Open(player, BuildPage(player, available));
-        else if (matches.Count == 1)
-            TryNominate(player, matches[0]); // Give the specific localized reason.
-        else
-            ReplyNotFound(player, query);
-    }
+	private IMenu BuildPage(IPlayer player)
+	{
+		return new NominateMenu(_core, _mapLister, _mapCooldown).Build(player, HandleNomination);
+	}
 
-    /// <summary>The nominate page, behind the checks <c>!nominate</c> runs first; null, with the reason in chat, when one fails.</summary>
-    public IMenu? BuildMenu(IPlayer player) => CanNominate(player) ? BuildPage(player) : null;
+	private bool CanNominate(IPlayer player)
+	{
+		if (!_config.Rtv.NominationEnabled)
+		{
+			return false;
+		}
+		if (_state.WarmupRunning)
+		{
+			ILocalizer playerLocalizer = _core.Translation.GetPlayerLocalizer(player);
+			player.SendChat(playerLocalizer["map_chooser.prefix"] + " " + playerLocalizer["map_chooser.general.validation.warmup"]);
+			return false;
+		}
+		if (!_config.AllowSpectatorsToVote)
+		{
+			CCSPlayerController controller = player.Controller;
+			if (((controller != null) ? new byte?(controller.TeamNum) : ((byte?)null)) == 1)
+			{
+				ILocalizer playerLocalizer2 = _core.Translation.GetPlayerLocalizer(player);
+				player.SendChat(playerLocalizer2["map_chooser.prefix"] + " " + playerLocalizer2["map_chooser.general.validation.spectator"]);
+				return false;
+			}
+		}
+		return true;
+	}
 
-    private IMenu BuildPage(IPlayer player, IReadOnlyList<Map>? matches = null) =>
-        new NominateMenu(_core, _mapLister, _mapCooldown).Build(player, HandleNomination, matches);
+	private void HandleNomination(IPlayer player, string mapName)
+	{
+		if (!CanNominate(player))
+		{
+			return;
+		}
+		if (!_config.AllowSpectatorsToVote)
+		{
+			CCSPlayerController controller = player.Controller;
+			if (((controller != null) ? new byte?(controller.TeamNum) : ((byte?)null)) == 1)
+			{
+				ILocalizer playerLocalizer = _core.Translation.GetPlayerLocalizer(player);
+				player.SendChat(playerLocalizer["map_chooser.prefix"] + " " + playerLocalizer["map_chooser.general.validation.spectator"]);
+				return;
+			}
+		}
+		ILocalizer playerLocalizer2 = _core.Translation.GetPlayerLocalizer(player);
+		string value = _core.ConVar.FindAsString("mapname")?.ValueAsString;
+		Map map = _mapLister.Maps.FirstOrDefault((Map m) => m.Name.Equals(mapName, StringComparison.OrdinalIgnoreCase) || (m.Id != null && m.Id.Equals(mapName, StringComparison.OrdinalIgnoreCase)));
+		if (map == null)
+		{
+			player.SendChat(playerLocalizer2["map_chooser.prefix"] + " " + playerLocalizer2["map_chooser.nominate.not_found", new object[1] { mapName }]);
+			return;
+		}
+		if (!string.IsNullOrEmpty(value) && map.Id != null && map.Id.Equals(value, StringComparison.OrdinalIgnoreCase))
+		{
+			player.SendChat(playerLocalizer2["map_chooser.prefix"] + " " + playerLocalizer2["map_chooser.nominate.current_map"]);
+			return;
+		}
+		if (_mapCooldown.IsMapInCooldown(map))
+		{
+			player.SendChat(playerLocalizer2["map_chooser.prefix"] + " " + playerLocalizer2["map_chooser.votemap.cooldown", new object[1] { map.Name }]);
+			return;
+		}
+		int playerCount = _core.PlayerManager.GetAllPlayers().Count((IPlayer p) => p.IsValid && !p.IsFakeClient);
+		if (!map.IsValidForPlayerCount(playerCount))
+		{
+			player.SendChat(playerLocalizer2["map_chooser.prefix"] + " " + playerLocalizer2["map_chooser.general.validation.player_count", new object[1] { map.Name }]);
+			return;
+		}
+		_state.Nominate(player.Slot, map.Name);
+		_core.PlayerManager.SendChat(playerLocalizer2["map_chooser.prefix"] + " " + _core.Localizer["map_chooser.nominate.success", new object[2]
+		{
+			player.Controller?.PlayerName ?? "Unknown",
+			map.Name
+		}]);
+	}
 
-    private Map? FindByName(string mapName) => _mapLister.Maps.FirstOrDefault(map =>
-        string.Equals(map.Name, mapName, StringComparison.OrdinalIgnoreCase));
+	public List<string> GetNominations()
+	{
+		return _state.Nominations.Values.Distinct().ToList();
+	}
 
-    private void GetCurrentMap(out string mapId, out string workshopId)
-    {
-        _core.TryGetEngineSnapshot(out mapId, out workshopId, out _);
-        if (string.IsNullOrEmpty(mapId))
-            mapId = _core.ConVar.FindAsString("mapname")?.ValueAsString ?? string.Empty;
-    }
+	public void Clear()
+	{
+		_state.ClearNominations();
+	}
 
-    private void ReplyNotFound(IPlayer player, string name)
-    {
-        var local = _core.Translation.GetPlayerLocalizer(player);
-        player.SendChat(local["map_chooser.prefix"] + " " + local["map_chooser.nominate.not_found", name]);
-    }
+	private static void OzlinSearchNomination(ISwiftlyCore core, MapLister lister, MapCooldown cooldown, MapChooserMenus menus, IPlayer player, string input, Action<IPlayer, string> nominate)
+	{
+		string text = input.Trim();
+		core.TryGetEngineSnapshot(out string mapName, out string workshopId, out float _);
+		int humans = MapAvailability.CountHumans(core);
+		List<Map> list = new List<Map>();
+		List<Map> list2 = new List<Map>();
+		HashSet<string> hashSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		foreach (Map map in lister.Maps)
+		{
+			if (text.Equals(map.Name, StringComparison.OrdinalIgnoreCase) || text.Equals(map.Id, StringComparison.OrdinalIgnoreCase))
+			{
+				if (MapAvailability.IsCurrentMap(map, mapName, workshopId))
+				{
+					ILocalizer playerLocalizer = core.Translation.GetPlayerLocalizer(player);
+					player.SendChat(playerLocalizer["map_chooser.prefix"] + " " + playerLocalizer["map_chooser.nominate.current_map"]);
+				}
+				else
+				{
+					nominate(player, map.Name);
+				}
+				return;
+			}
+			if (text.Length != 0 && map.Name.Contains(text, StringComparison.OrdinalIgnoreCase) && MapAvailability.Of(map, mapName, workshopId, cooldown, humans) == MapChooserAvailability.Available && hashSet.Add(map.Name))
+			{
+				(map.Name.StartsWith(text, StringComparison.OrdinalIgnoreCase) ? list : list2).Add(map);
+			}
+		}
+		list.AddRange(list2);
+		if (list.Count == 1)
+		{
+			nominate(player, list[0].Name);
+		}
+		else if (list.Count > 1)
+		{
+			MapLister mapLister = new MapLister();
+			mapLister.UpdateMaps(list);
+			menus.Open(player, new NominateMenu(core, mapLister, cooldown).Build(player, nominate));
+		}
+		else
+		{
+			ILocalizer playerLocalizer2 = core.Translation.GetPlayerLocalizer(player);
+			player.SendChat(playerLocalizer2["map_chooser.prefix"] + " " + playerLocalizer2["map_chooser.nominate.not_found", new object[1] { text }]);
+		}
+	}
 
-    private bool CanNominate(IPlayer player)
-    {
-        if (!_config.Rtv.NominationEnabled) return false;
-
-        if (_state.WarmupRunning)
-        {
-            var localizer = _core.Translation.GetPlayerLocalizer(player);
-            player.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.general.validation.warmup"]);
-            return false;
-        }
-
-        if (!_config.AllowSpectatorsToVote && player.Controller?.TeamNum == 1)
-        {
-            var localizer = _core.Translation.GetPlayerLocalizer(player);
-            player.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.general.validation.spectator"]);
-            return false;
-        }
-
-        return true;
-    }
-
-    private void HandleNomination(IPlayer player, string mapName)
-    {
-        if (!player.IsValid || !CanNominate(player)) return;
-        // A menu row names a specific map. A stale row never falls back to a fuzzy match.
-        var map = FindByName(mapName);
-        if (map is null) ReplyNotFound(player, mapName);
-        else TryNominate(player, map);
-    }
-
-    private void TryNominate(IPlayer player, Map map)
-    {
-        var localizer = _core.Translation.GetPlayerLocalizer(player);
-        GetCurrentMap(out var mapId, out var workshopId);
-        var available = MapAvailability.Of(map, mapId, workshopId, _mapCooldown, MapAvailability.CountHumans(_core));
-        string? reason = available switch
-        {
-            MapChooserAvailability.CurrentMap => localizer["map_chooser.nominate.current_map"],
-            MapChooserAvailability.Cooldown => localizer["map_chooser.votemap.cooldown", map.Name],
-            MapChooserAvailability.TooFewPlayers or MapChooserAvailability.TooManyPlayers
-                => localizer["map_chooser.general.validation.player_count", map.Name],
-            _ => null
-        };
-        if (available != MapChooserAvailability.Available)
-        {
-            player.SendChat(localizer["map_chooser.prefix"] + " " + (reason ?? localizer["map_chooser.nominate.not_found", map.Name]));
-            return;
-        }
-
-        _state.Nominate(player.Slot, map.Name);
-        _core.PlayerManager.SendChat(localizer["map_chooser.prefix"] + " " + _core.Localizer["map_chooser.nominate.success", player.Controller?.PlayerName ?? "Unknown", map.Name]);
-    }
-
-    public List<string> GetNominations()
-    {
-        return _state.Nominations.Values.Distinct().ToList();
-    }
-
-    public void Clear()
-    {
-        _state.ClearNominations();
-    }
+	private void OzlinHandleNominationQuery(IPlayer player, string mapName)
+	{
+		OzlinSearchNomination(_core, _mapLister, _mapCooldown, _menus, player, mapName, HandleNomination);
+	}
 }

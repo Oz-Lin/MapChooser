@@ -1,64 +1,68 @@
-using MapChooser.Models;
 using MapChooser.Dependencies;
 using MapChooser.Helpers;
+using MapChooser.Models;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Commands;
 using SwiftlyS2.Shared.Players;
+using SwiftlyS2.Shared.SchemaDefinitions;
+using SwiftlyS2.Shared.Translation;
 
 namespace MapChooser.Commands;
 
 public class UnRtvCommand
 {
-    private readonly ISwiftlyCore _core;
-    private readonly PluginState _state;
-    private readonly VoteManager _voteManager;
-    private readonly EndOfMapVoteManager _eofManager;
-    private readonly MapChooserConfig _config;
+	private readonly ISwiftlyCore _core;
 
-    public UnRtvCommand(ISwiftlyCore core, PluginState state, VoteManager voteManager, EndOfMapVoteManager eofManager, MapChooserConfig config)
-    {
-        _core = core;
-        _state = state;
-        _voteManager = voteManager;
-        _eofManager = eofManager;
-        _config = config;
-    }
+	private readonly PluginState _state;
 
-    public void Execute(ICommandContext context)
-    {
-        if (!_config.Rtv.Enabled) return;
-        if (!context.IsSentByPlayer) return;
+	private readonly VoteManager _voteManager;
 
-        var player = context.Sender!;
-        var localizer = _core.Translation.GetPlayerLocalizer(player);
+	private readonly EndOfMapVoteManager _eofManager;
 
-        if (_state.WarmupRunning && !_config.Rtv.EnabledInWarmup)
-        {
-            player.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.general.validation.warmup"]);
-            return;
-        }
+	private readonly MapChooserConfig _config;
 
-        if (!_config.AllowSpectatorsToVote && player.Controller?.TeamNum == 1)
-        {
-            player.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.general.validation.spectator"]);
-            return;
-        }
+	public UnRtvCommand(ISwiftlyCore core, PluginState state, VoteManager voteManager, EndOfMapVoteManager eofManager, MapChooserConfig config)
+	{
+		_core = core;
+		_state = state;
+		_voteManager = voteManager;
+		_eofManager = eofManager;
+		_config = config;
+	}
 
-        // If vote IS happening...
-        // Just remove the vote. The result will be validated when the vote ends.
-        
-        if (_voteManager.RemoveVote(player.Slot))
-        {
-             player.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.rtv.vote_removed"]);
-             
-             if (_state.EofVoteHappening)
-             {
-                 _eofManager.RemoveMapVote(player);
-             }
-        }
-        else
-        {
-            player.SendChat(localizer["map_chooser.prefix"] + " " + localizer["map_chooser.rtv.not_voted"]);
-        }
-    }
+	public void Execute(ICommandContext context)
+	{
+		if (!_config.Rtv.Enabled || !context.IsSentByPlayer)
+		{
+			return;
+		}
+		IPlayer sender = context.Sender;
+		ILocalizer playerLocalizer = _core.Translation.GetPlayerLocalizer(sender);
+		if (_state.WarmupRunning && !_config.Rtv.EnabledInWarmup)
+		{
+			sender.SendChat(playerLocalizer["map_chooser.prefix"] + " " + playerLocalizer["map_chooser.general.validation.warmup"]);
+			return;
+		}
+		if (!_config.AllowSpectatorsToVote)
+		{
+			CCSPlayerController controller = sender.Controller;
+			if (((controller != null) ? new byte?(controller.TeamNum) : ((byte?)null)) == 1)
+			{
+				sender.SendChat(playerLocalizer["map_chooser.prefix"] + " " + playerLocalizer["map_chooser.general.validation.spectator"]);
+				return;
+			}
+		}
+		if (_voteManager.RemoveVote(sender.Slot))
+		{
+			sender.SendChat(playerLocalizer["map_chooser.prefix"] + " " + playerLocalizer["map_chooser.rtv.vote_removed"]);
+			if (_state.EofVoteHappening)
+			{
+				_eofManager.RemoveMapVote(sender);
+			}
+		}
+		else
+		{
+			sender.SendChat(playerLocalizer["map_chooser.prefix"] + " " + playerLocalizer["map_chooser.rtv.not_voted"]);
+		}
+	}
 }

@@ -1,147 +1,207 @@
-using MapChooser.Models;
-using MapChooser.Dependencies;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text.Json;
+using MapChooser.Dependencies;
+using MapChooser.Models;
+using Microsoft.Extensions.Logging;
 using SwiftlyS2.Shared;
 
 namespace MapChooser.Helpers;
 
 public class MapCycleManager
 {
-    private readonly ISwiftlyCore _core;
-    private readonly PluginState _state;
-    private readonly MapLister _mapLister;
-    private readonly ChangeMapManager _changeMapManager;
-    private readonly MapChooserConfig _config;
-    private readonly string _mapsFilePath;
-    private int _cycleIndex = 0;
+	private readonly ISwiftlyCore _core;
 
-    public int CycleIndex => _cycleIndex;
+	private readonly PluginState _state;
 
-    public MapCycleManager(ISwiftlyCore core, PluginState state, MapLister mapLister, ChangeMapManager changeMapManager, MapChooserConfig config, string mapsFilePath)
-    {
-        _core = core;
-        _state = state;
-        _mapLister = mapLister;
-        _changeMapManager = changeMapManager;
-        _config = config;
-        _mapsFilePath = mapsFilePath;
-    }
+	private readonly MapLister _mapLister;
 
-    public void OnMapStart(string mapName, string workshopId)
-    {
-        var maps = _mapLister.Maps;
-        int idx = maps.ToList().FindIndex(m =>
-            m.Name.Equals(mapName, StringComparison.OrdinalIgnoreCase) ||
-            (!string.IsNullOrEmpty(m.Id) && m.Id.Equals(mapName, StringComparison.OrdinalIgnoreCase)) ||
-            (!string.IsNullOrEmpty(m.Id) && !string.IsNullOrEmpty(workshopId) &&
-             m.Id.Equals(workshopId, StringComparison.OrdinalIgnoreCase)));
-        if (idx >= 0) _cycleIndex = idx;
-    }
+	private readonly ChangeMapManager _changeMapManager;
 
-    public Map? PreviewNextMap()
-    {
-        var maps = _mapLister.Maps;
-        if (maps.Count == 0) return null;
-        if (_config.Cycle.RandomOrder) return null;
-        return maps[(_cycleIndex + 1) % maps.Count];
-    }
+	private readonly MapChooserConfig _config;
 
-    public void TriggerCycleChange()
-    {
-        var maps = _mapLister.Maps;
-        if (maps.Count == 0)
-        {
-            _core.PlayerManager.SendChat(_core.Localizer["map_chooser.prefix"] + " " + _core.Localizer["map_chooser.cycle.no_maps"]);
-            return;
-        }
+	private readonly string _mapsFilePath;
 
-        Map nextMap;
-        if (_config.Cycle.RandomOrder)
-        {
-            var currentMapName = _core.Engine?.GlobalVars.MapName.ToString() ?? "";
-            var currentWorkshopId = _core.Engine?.WorkshopId ?? "";
-            var candidates = maps.Where(m =>
-                !m.Name.Equals(currentMapName, StringComparison.OrdinalIgnoreCase) &&
-                (string.IsNullOrEmpty(m.Id) || !m.Id.Equals(currentMapName, StringComparison.OrdinalIgnoreCase)) &&
-                (string.IsNullOrEmpty(m.Id) || string.IsNullOrEmpty(currentWorkshopId) ||
-                 !m.Id.Equals(currentWorkshopId, StringComparison.OrdinalIgnoreCase))
-            ).ToList();
-            nextMap = candidates.Count > 0
-                ? candidates[new Random().Next(candidates.Count)]
-                : maps[0];
-        }
-        else
-        {
-            nextMap = maps[(_cycleIndex + 1) % maps.Count];
-        }
+	private int _cycleIndex = -1;
 
-        _changeMapManager.ScheduleMapChange(nextMap.Name, true, false);
-    }
+	public int CycleIndex => _cycleIndex;
 
-    public bool AddMap(string name, string id)
-    {
-        if (_mapLister.Maps.Any(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-            return false;
+	public MapCycleManager(ISwiftlyCore core, PluginState state, MapLister mapLister, ChangeMapManager changeMapManager, MapChooserConfig config, string mapsFilePath)
+	{
+		_core = core;
+		_state = state;
+		_mapLister = mapLister;
+		_changeMapManager = changeMapManager;
+		_config = config;
+		_mapsFilePath = mapsFilePath;
+	}
 
-        _mapLister.AddMap(new Map(name, id));
-        SaveMaps();
-        return true;
-    }
+	public void OnMapStart(string mapName, string workshopId)
+	{
+		IReadOnlyList<Map> maps = _mapLister.Maps;
+		_cycleIndex = maps.ToList().FindIndex((Map m) => MapAvailability.IsCurrentMap(m, mapName, workshopId));
+	}
 
-    public bool RemoveMap(string name)
-    {
-        bool removed = _mapLister.RemoveMap(name);
-        if (removed)
-        {
-            if (_cycleIndex >= _mapLister.Maps.Count)
-                _cycleIndex = Math.Max(0, _mapLister.Maps.Count - 1);
-            SaveMaps();
-        }
-        return removed;
-    }
+	private List<Map> Candidates(string? excludedMap = null)
+	{
+		IReadOnlyList<Map> maps = _mapLister.Maps;
+		List<Map> list = (from offset in Enumerable.Range(1, maps.Count)
+			select maps[(_cycleIndex + offset + maps.Count) % maps.Count] into m
+			where !m.Name.Equals(excludedMap, StringComparison.OrdinalIgnoreCase) && MapLoadability.CanLoad(_core, m)
+			select m).ToList();
+		if (_cycleIndex >= 0 && _cycleIndex < maps.Count && list.Count > 1)
+		{
+			list.Remove(maps[_cycleIndex]);
+		}
+		return list;
+	}
 
-    public bool MoveMapUp(string name)
-    {
-        int before = _mapLister.Maps.ToList().FindIndex(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        bool moved = _mapLister.MoveUp(name);
-        if (moved)
-        {
-            if (_cycleIndex == before) _cycleIndex = before - 1;
-            else if (_cycleIndex == before - 1) _cycleIndex = before;
-            SaveMaps();
-        }
-        return moved;
-    }
+	public Map? PreviewNextMap()
+	{
+		if (!_config.Cycle.RandomOrder)
+		{
+			return Candidates().FirstOrDefault();
+		}
+		return null;
+	}
 
-    public bool MoveMapDown(string name)
-    {
-        int before = _mapLister.Maps.ToList().FindIndex(m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        bool moved = _mapLister.MoveDown(name);
-        if (moved)
-        {
-            if (_cycleIndex == before) _cycleIndex = before + 1;
-            else if (_cycleIndex == before + 1) _cycleIndex = before;
-            SaveMaps();
-        }
-        return moved;
-    }
+	public void TriggerCycleChange(string? excludedMap = null)
+	{
+		if (!_state.MapSwitchInFlight)
+		{
+			List<Map> list = Candidates(excludedMap);
+			if (list.Count == 0)
+			{
+				_core.Logger.LogWarning("MapChooser: cycle has no loadable target; no command sent and map-switch guard remains released.");
+				_core.PlayerManager.SendChat(_core.Localizer["map_chooser.prefix"] + " " + _core.Localizer["map_chooser.cycle.no_maps"]);
+			}
+			else
+			{
+				Map map = (_config.Cycle.RandomOrder ? list[Random.Shared.Next(list.Count)] : list[0]);
+				_changeMapManager.ScheduleMapChange(map.Name, changeImmediately: true);
+			}
+		}
+	}
 
-    private void SaveMaps()
-    {
-        var maps = _mapLister.Maps.Select(m =>
-        {
-            var entry = new Dictionary<string, object?> { ["Name"] = m.Name, ["Id"] = m.Id };
-            if (m.MinPlayers > 0) entry["MinPlayers"] = m.MinPlayers;
-            if (m.MaxPlayers > 0) entry["MaxPlayers"] = m.MaxPlayers;
-            return entry;
-        }).ToList();
+	public bool AddMap(string name, string id)
+	{
+		if (PreviewOnly("add", name))
+		{
+			return false;
+		}
+		if (_mapLister.Maps.Any((Map m) => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+		{
+			return false;
+		}
+		_mapLister.AddMap(new Map(name, id));
+		SaveMaps();
+		return true;
+	}
 
-        var wrapper = new Dictionary<string, object>
-        {
-            ["MapChooserMaps"] = new Dictionary<string, object> { ["Maps"] = maps }
-        };
+	public bool RemoveMap(string name)
+	{
+		if (PreviewOnly("remove", name))
+		{
+			return false;
+		}
+		bool num = _mapLister.RemoveMap(name);
+		if (num)
+		{
+			if (_cycleIndex >= _mapLister.Maps.Count)
+			{
+				_cycleIndex = _mapLister.Maps.Count - 1;
+			}
+			SaveMaps();
+		}
+		return num;
+	}
 
-        var json = JsonSerializer.Serialize(wrapper, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(_mapsFilePath, json);
-    }
+	public bool MoveMapUp(string name)
+	{
+		if (PreviewOnly("move up", name))
+		{
+			return false;
+		}
+		int num = _mapLister.Maps.ToList().FindIndex((Map m) => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+		bool num2 = _mapLister.MoveUp(name);
+		if (num2)
+		{
+			if (_cycleIndex == num)
+			{
+				_cycleIndex = num - 1;
+			}
+			else if (_cycleIndex == num - 1)
+			{
+				_cycleIndex = num;
+			}
+			SaveMaps();
+		}
+		return num2;
+	}
+
+	public bool MoveMapDown(string name)
+	{
+		if (PreviewOnly("move down", name))
+		{
+			return false;
+		}
+		int num = _mapLister.Maps.ToList().FindIndex((Map m) => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+		bool num2 = _mapLister.MoveDown(name);
+		if (num2)
+		{
+			if (_cycleIndex == num)
+			{
+				_cycleIndex = num + 1;
+			}
+			else if (_cycleIndex == num + 1)
+			{
+				_cycleIndex = num;
+			}
+			SaveMaps();
+		}
+		return num2;
+	}
+
+	private bool PreviewOnly(string action, string name)
+	{
+		if (!_config.CompatibilityDryRun)
+		{
+			return false;
+		}
+		_core.Logger.LogInformation("MapChooser PREVIEW: blocked map-list {Action} for {Map}; memory and file unchanged.", action, name);
+		_core.PlayerManager.SendChat($"[MapChooser PREVIEW] Map-list changes are disabled ({action}: {name}).");
+		return true;
+	}
+
+	private void SaveMaps()
+	{
+		if (_config.CompatibilityDryRun)
+		{
+			return;
+		}
+		List<Dictionary<string, object>> value = _mapLister.Maps.Select(delegate(Map m)
+		{
+			Dictionary<string, object> dictionary = new Dictionary<string, object>
+			{
+				["Name"] = m.Name,
+				["Id"] = m.Id
+			};
+			if (m.MinPlayers > 0)
+			{
+				dictionary["MinPlayers"] = m.MinPlayers;
+			}
+			if (m.MaxPlayers > 0)
+			{
+				dictionary["MaxPlayers"] = m.MaxPlayers;
+			}
+			return dictionary;
+		}).ToList();
+		string contents = JsonSerializer.Serialize(new Dictionary<string, object> { ["MapChooserMaps"] = new Dictionary<string, object> { ["Maps"] = value } }, new JsonSerializerOptions
+		{
+			WriteIndented = true
+		});
+		File.WriteAllText(_mapsFilePath, contents);
+	}
 }

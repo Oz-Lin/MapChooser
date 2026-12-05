@@ -8,6 +8,9 @@
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <AssemblyName>MapChooser</AssemblyName>
+    <Version>1.5.0-ozlin.3-test-notices1-extendrtv1</Version>
+    <AssemblyVersion>1.5.0.0</AssemblyVersion>
+    <FileVersion>1.5.0.0</FileVersion>
     <OutputPath>$(MSBuildThisFileDirectory)build/</OutputPath>
     <PublishDir>$(OutputPath)publish/MapChooser</PublishDir>
   </PropertyGroup>
@@ -15,7 +18,7 @@
   <ItemGroup>
     <!-- No direct Microsoft.Extensions.* references: SwiftlyS2.CS2 brings them at the version SwiftlyS2
          itself builds against, and pinning them here fails restore (NU1605) whenever the SDK raises them. -->
-    <PackageReference Include="SwiftlyS2.CS2" Version="*" ExcludeAssets="runtime" PrivateAssets="all" />
+    <PackageReference Include="SwiftlyS2.CS2" Version="1.5.1" ExcludeAssets="runtime" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
@@ -25,6 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="MapChooser.Lifecycle.Tests" />
     <Content Include="resources/gamedata/**/*;resources/templates/**/*;resources/translations/**/*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
@@ -40,6 +44,8 @@
     <Compile Remove="examples\**\*.cs" />
     <!-- The contract lives inside this project's directory, so the default globs would compile its
          sources (and its obj/ generated files) into the plugin on top of referencing the assembly. -->
+    <Compile Remove="tests/**" />
+    <None Remove="tests/**" />
     <Compile Remove="MapChooser.Contract/**" />
     <None Remove="MapChooser.Contract/**" />
   </ItemGroup>

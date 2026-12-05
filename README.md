@@ -13,6 +13,8 @@
 
 ---
 
+> This branch tracks the deployed OZLIN variant. See [Deployment source and build instructions](DEPLOYMENT.md).
+
 ## ✨ Features
 
 MapChooser picks the next map by vote, from the maps in `maps.jsonc`.
@@ -34,7 +36,7 @@ MapChooser picks the next map by vote, from the maps in `maps.jsonc`.
 
 ### Requirements
 
-- SwiftlyS2 1.5.0 or later
+- Built against SwiftlyS2 1.5.1 (the deployed SDK baseline)
 
 ### Steps
 
@@ -50,7 +52,7 @@ Until `maps.jsonc` lists maps, votes offer none and `!maplist` replies `There ar
 |------|------|
 | Plugin | `addons/swiftlys2/plugins/MapChooser/` |
 | Config | `addons/swiftlys2/configs/plugins/MapChooser/` — `config.jsonc` and `maps.jsonc` |
-| Translations | `addons/swiftlys2/plugins/MapChooser/resources/translations/` — `en`, `fi`, `lt`, `pt-BR`, `zh-CN` |
+| Translations | `addons/swiftlys2/plugins/MapChooser/resources/translations/` — `en`, `fi`, `ja`, `ko`, `lt`, `pt-BR`, `zh-CN`, `zh-TW` |
 | API contract | `addons/swiftlys2/plugins/MapChooser/resources/exports/MapChooser.Contract.dll` — [Using the API](#-using-the-api) |
 
 ### Verify
@@ -332,7 +334,6 @@ With up to 3 humans on the server, votes and nominations offer only Mirage; from
 | `IReadOnlyList<MapChooserMap> Maps { get; }` | The pool, in `maps.jsonc` order |
 | `MapChooserMap? GetMap(string name)` | A pool map by the name menus show, case-insensitive. `null` for any other name, `ExtendOption` included |
 | `MapChooserAvailability GetAvailability(string name)` | Whether a pool map can be nominated or voted for now, and if not, why. 1.5.0+ |
-| `string? NextMap { get; }` | The next map, as `!nextmap` reports it: a vote's or an admin's pick, else the cycle's next while `Cycle.Enabled` is on and `RandomOrder` off. `null` while undecided. 1.6.0+ |
 
 ```csharp
 public sealed record MapChooserMap(string Name, string? MapName, string? WorkshopId, int MinPlayers, int MaxPlayers);
